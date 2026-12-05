@@ -3225,7 +3225,7 @@
   });
 
 // ─────────────────────────────────────────────────────────────
-//  ❄️ ЗИМНИЙ СНЕГ — эффект снегопада + кнопка переключения
+//  ❄️ ЗИМНИЙ СНЕГ — кнопка в шапке рядом с переключателем темы
 //  (самодостаточный модуль, ничего не ломает)
 // ─────────────────────────────────────────────────────────────
 (function initSnowEffect() {
@@ -3233,7 +3233,9 @@
 
   const SNOW_KEY = "bh_snow";
 
-  // ── CSS ─────────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════
+  //  CSS
+  // ═══════════════════════════════════════════════════════════
   const style = document.createElement("style");
   style.id = "snowEffectStyles";
   style.textContent = `
@@ -3248,59 +3250,53 @@
     }
     #snowCanvas.active { opacity: 1; }
 
+    /* Кнопка в шапке — по размеру соседних иконок */
     #snowToggleBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 20px;
+      line-height: 1;
+      color: inherit;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.2s ease, transform 0.15s ease;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      vertical-align: middle;
+    }
+    #snowToggleBtn:active { transform: scale(0.88); }
+    #snowToggleBtn:hover  { background: rgba(0,0,0,0.06); }
+    #snowToggleBtn.active { background: rgba(74, 222, 128, 0.22); }
+    #snowToggleBtn.active:hover { background: rgba(74, 222, 128, 0.32); }
+
+    /* Fallback, если переключатель темы не найден */
+    #snowToggleBtn.snow-fixed {
       position: fixed;
       right: 16px;
       bottom: calc(90px + env(safe-area-inset-bottom, 0px));
       width: 50px; height: 50px;
-      border-radius: 50%;
       background: var(--surface, #fff);
-      color: var(--text, #222);
       border: 1.5px solid var(--border, #e5e5e5);
       box-shadow: 0 4px 16px rgba(0,0,0,0.18);
-      display: flex;
-      align-items: center;
-      justify-content: center;
       font-size: 24px;
-      line-height: 1;
-      padding: 0;
-      cursor: pointer;
       z-index: 9999;
-      transition: transform 0.2s ease, background 0.3s ease,
-                  border-color 0.3s ease, box-shadow 0.3s ease;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
     }
-    #snowToggleBtn:active { transform: scale(0.9); }
-
-    #snowToggleBtn.active {
+    #snowToggleBtn.snow-fixed:hover { background: var(--surface, #fff); }
+    #snowToggleBtn.snow-fixed.active {
       background: linear-gradient(135deg, #4ADE80, #22C55E);
-      border-color: #16A34A;
       color: #fff;
+      border-color: #16A34A;
       box-shadow: 0 4px 18px rgba(34,197,94,0.55);
     }
-    #snowToggleBtn.active::after {
-      content: "";
-      position: absolute;
-      inset: -5px;
-      border-radius: 50%;
-      border: 2px solid rgba(74,222,128,0.5);
-      animation: snowPulse 2.2s ease-in-out infinite;
-      pointer-events: none;
-    }
-    @keyframes snowPulse {
-      0%, 100% { transform: scale(1);   opacity: 0.65; }
-      50%      { transform: scale(1.18); opacity: 0;   }
-    }
-    @media (max-width: 480px) {
-      #snowToggleBtn {
-        right: 12px;
-        width: 46px; height: 46px;
-        font-size: 22px;
-      }
-    }
+
     @media (prefers-reduced-motion: reduce) {
-      #snowCanvas, #snowToggleBtn, #snowToggleBtn.active::after {
+      #snowCanvas, #snowToggleBtn {
         animation: none !important;
         transition: none !important;
       }
@@ -3308,27 +3304,85 @@
   `;
   document.head.appendChild(style);
 
-  // ── Canvas ──────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════
+  //  Canvas
+  // ═══════════════════════════════════════════════════════════
   const canvas = document.createElement("canvas");
   canvas.id = "snowCanvas";
   canvas.setAttribute("aria-hidden", "true");
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d");
 
-  // ── Кнопка ──────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════
+  //  Кнопка
+  // ═══════════════════════════════════════════════════════════
   const btn = document.createElement("button");
   btn.id = "snowToggleBtn";
   btn.type = "button";
-  btn.setAttribute("aria-label", "Включить или выключить снегопад");
-  btn.title = "Снегопад ❄️";
   btn.textContent = "❄️";
-  document.body.appendChild(btn);
+  btn.setAttribute("aria-label", "Переключить снегопад");
+  btn.setAttribute("aria-pressed", "false");
+  btn.title = "Включить снегопад ❄️";
 
-  // ── Состояние ───────────────────────────────────────────────
+  // ── Поиск переключателя темы в шапке ────────────────────────
+  function findThemeToggle() {
+    const selectors = [
+      "#themeToggle", "#themeBtn", "#themeSwitch",
+      "#themeToggleBtn", "#toggleTheme", "#darkModeToggle",
+      ".theme-toggle", ".theme-switch", ".theme-btn",
+      "[data-theme-toggle]", "[data-theme-btn]",
+      "button[aria-label*='тем']", "button[title*='тем']",
+      "button[aria-label*='night']", "button[title*='night']",
+    ];
+    for (const sel of selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (el && el !== btn && !el.contains(btn) && !btn.contains(el)) return el;
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function placeInHeader() {
+    const themeToggle = findThemeToggle();
+    if (!themeToggle || !themeToggle.parentNode) return false;
+    if (btn.parentNode === themeToggle.parentNode) return true;
+    btn.classList.remove("snow-fixed");
+    // вставляем сразу ПОСЛЕ переключателя темы
+    themeToggle.parentNode.insertBefore(btn, themeToggle.nextSibling);
+    return true;
+  }
+
+  // Первичное размещение
+  if (!placeInHeader()) {
+    btn.classList.add("snow-fixed");
+    document.body.appendChild(btn);
+  }
+
+  // Повторные попытки (на случай SPA-перерисовки шапки)
+  let attempts = 0;
+  const retryPlace = () => {
+    if (attempts++ > 20) return;
+    if (placeInHeader()) return;
+    setTimeout(retryPlace, 250);
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", retryPlace);
+  } else {
+    retryPlace();
+  }
+  setTimeout(retryPlace, 800);
+  setTimeout(retryPlace, 2000);
+
+  // ═══════════════════════════════════════════════════════════
+  //  Состояние
+  // ═══════════════════════════════════════════════════════════
   let enabled = false;
   try { enabled = localStorage.getItem(SNOW_KEY) === "1"; } catch (e) {}
 
-  // ── Частицы ─────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════
+  //  Снег
+  // ═══════════════════════════════════════════════════════════
   const flakes = [];
   let rafId = null;
   let width = 0, height = 0, dpr = 1;
@@ -3369,23 +3423,19 @@
     ctx.fillStyle = "#ffffff";
     ctx.shadowColor = "rgba(180, 220, 255, 0.55)";
     ctx.shadowBlur = 3;
-
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
       f.sway += f.swaySpd;
       f.x += f.vx + Math.sin(f.sway) * f.swayAmp * 0.35;
       f.y += f.vy;
-
       if (f.y > height + 8) { flakes[i] = makeFlake(false); continue; }
       if (f.x < -12) f.x = width + 12;
       else if (f.x > width + 12) f.x = -12;
-
       ctx.globalAlpha = f.alpha;
       ctx.beginPath();
       ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       ctx.fill();
     }
-
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
     rafId = requestAnimationFrame(tick);
@@ -3397,6 +3447,9 @@
     initFlakes();
     canvas.classList.add("active");
     btn.classList.add("active");
+    btn.textContent = "🌨️";
+    btn.title = "Выключить снегопад";
+    btn.setAttribute("aria-pressed", "true");
     rafId = requestAnimationFrame(tick);
   }
 
@@ -3405,17 +3458,20 @@
     rafId = null;
     canvas.classList.remove("active");
     btn.classList.remove("active");
-    setTimeout(() => {
-      if (!rafId) ctx.clearRect(0, 0, width, height);
-    }, 500);
+    btn.textContent = "❄️";
+    btn.title = "Включить снегопад ❄️";
+    btn.setAttribute("aria-pressed", "false");
+    setTimeout(() => { if (!rafId) ctx.clearRect(0, 0, width, height); }, 500);
   }
 
   function apply() { enabled ? start() : stop(); }
 
-  // ── Переключение ────────────────────────────────────────────
-  btn.addEventListener("click", () => {
+  // ── Клик ────────────────────────────────────────────────────
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     enabled = !enabled;
-    try { localStorage.setItem(SNOW_KEY, enabled ? "1" : "0"); } catch (e) {}
+    try { localStorage.setItem(SNOW_KEY, enabled ? "1" : "0"); } catch (err) {}
     apply();
     if (navigator.vibrate) navigator.vibrate(15);
   });

@@ -3223,4 +3223,213 @@
     applyStaticTranslations();
     runSplash();
   });
+
+// ─────────────────────────────────────────────────────────────
+//  ❄️ ЗИМНИЙ СНЕГ — эффект снегопада + кнопка переключения
+//  (самодостаточный модуль, ничего не ломает)
+// ─────────────────────────────────────────────────────────────
+(function initSnowEffect() {
+  "use strict";
+
+  const SNOW_KEY = "bh_snow";
+
+  // ── CSS ─────────────────────────────────────────────────────
+  const style = document.createElement("style");
+  style.id = "snowEffectStyles";
+  style.textContent = `
+    #snowCanvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      pointer-events: none;
+      z-index: 9998;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+    #snowCanvas.active { opacity: 1; }
+
+    #snowToggleBtn {
+      position: fixed;
+      right: 16px;
+      bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+      width: 50px; height: 50px;
+      border-radius: 50%;
+      background: var(--surface, #fff);
+      color: var(--text, #222);
+      border: 1.5px solid var(--border, #e5e5e5);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      z-index: 9999;
+      transition: transform 0.2s ease, background 0.3s ease,
+                  border-color 0.3s ease, box-shadow 0.3s ease;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    #snowToggleBtn:active { transform: scale(0.9); }
+
+    #snowToggleBtn.active {
+      background: linear-gradient(135deg, #4ADE80, #22C55E);
+      border-color: #16A34A;
+      color: #fff;
+      box-shadow: 0 4px 18px rgba(34,197,94,0.55);
+    }
+    #snowToggleBtn.active::after {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      border: 2px solid rgba(74,222,128,0.5);
+      animation: snowPulse 2.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes snowPulse {
+      0%, 100% { transform: scale(1);   opacity: 0.65; }
+      50%      { transform: scale(1.18); opacity: 0;   }
+    }
+    @media (max-width: 480px) {
+      #snowToggleBtn {
+        right: 12px;
+        width: 46px; height: 46px;
+        font-size: 22px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #snowCanvas, #snowToggleBtn, #snowToggleBtn.active::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+
+  // ── Canvas ──────────────────────────────────────────────────
+  const canvas = document.createElement("canvas");
+  canvas.id = "snowCanvas";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+
+  // ── Кнопка ──────────────────────────────────────────────────
+  const btn = document.createElement("button");
+  btn.id = "snowToggleBtn";
+  btn.type = "button";
+  btn.setAttribute("aria-label", "Включить или выключить снегопад");
+  btn.title = "Снегопад ❄️";
+  btn.textContent = "❄️";
+  document.body.appendChild(btn);
+
+  // ── Состояние ───────────────────────────────────────────────
+  let enabled = false;
+  try { enabled = localStorage.getItem(SNOW_KEY) === "1"; } catch (e) {}
+
+  // ── Частицы ─────────────────────────────────────────────────
+  const flakes = [];
+  let rafId = null;
+  let width = 0, height = 0, dpr = 1;
+
+  function resize() {
+    width  = window.innerWidth;
+    height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width  = Math.floor(width  * dpr);
+    canvas.height = Math.floor(height * dpr);
+    canvas.style.width  = width  + "px";
+    canvas.style.height = height + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function makeFlake(spreadY) {
+    return {
+      x:        Math.random() * width,
+      y:        spreadY ? Math.random() * height : -10,
+      r:        1 + Math.random() * 2.6,
+      vy:       0.35 + Math.random() * 1.1,
+      vx:       (Math.random() - 0.5) * 0.35,
+      sway:     Math.random() * Math.PI * 2,
+      swaySpd:  0.008 + Math.random() * 0.02,
+      swayAmp:  0.4 + Math.random() * 0.9,
+      alpha:    0.45 + Math.random() * 0.55,
+    };
+  }
+
+  function initFlakes() {
+    flakes.length = 0;
+    const count = Math.max(60, Math.min(180, Math.floor((width * height) / 15000)));
+    for (let i = 0; i < count; i++) flakes.push(makeFlake(true));
+  }
+
+  function tick() {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = "rgba(180, 220, 255, 0.55)";
+    ctx.shadowBlur = 3;
+
+    for (let i = 0; i < flakes.length; i++) {
+      const f = flakes[i];
+      f.sway += f.swaySpd;
+      f.x += f.vx + Math.sin(f.sway) * f.swayAmp * 0.35;
+      f.y += f.vy;
+
+      if (f.y > height + 8) { flakes[i] = makeFlake(false); continue; }
+      if (f.x < -12) f.x = width + 12;
+      else if (f.x > width + 12) f.x = -12;
+
+      ctx.globalAlpha = f.alpha;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (rafId) return;
+    resize();
+    initFlakes();
+    canvas.classList.add("active");
+    btn.classList.add("active");
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stop() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    canvas.classList.remove("active");
+    btn.classList.remove("active");
+    setTimeout(() => {
+      if (!rafId) ctx.clearRect(0, 0, width, height);
+    }, 500);
+  }
+
+  function apply() { enabled ? start() : stop(); }
+
+  // ── Переключение ────────────────────────────────────────────
+  btn.addEventListener("click", () => {
+    enabled = !enabled;
+    try { localStorage.setItem(SNOW_KEY, enabled ? "1" : "0"); } catch (e) {}
+    apply();
+    if (navigator.vibrate) navigator.vibrate(15);
+  });
+
+  // ── Ресайз ──────────────────────────────────────────────────
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    if (!enabled) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { resize(); initFlakes(); }, 200);
+  });
+
+  // ── Старт ───────────────────────────────────────────────────
+  apply();
+})();
+  
 })();
